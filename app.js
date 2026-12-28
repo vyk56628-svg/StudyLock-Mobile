@@ -85,6 +85,8 @@
         grades: [6, 7, 8, 9],
         subjects: ["Toán", "Tiếng Anh"],
         antiSpam: true,
+        xpRedeemCost: 100,
+        xpRedeemMinutes: 5,
         scheduleEnabled: false,
         schedules: [
           {
@@ -103,6 +105,9 @@
         reason: "",
         correct: 0,
         attempts: 0,
+        roundsCompleted: 0,
+        roundCorrect: 0,
+        savedRemainingSec: 0,
       },
       pinHash: "",
       seedVersion: SEED_VERSION,
@@ -158,6 +163,9 @@
     selectedOption: "",
     correct: 0,
     attempts: 0,
+    roundsCompleted: 0,
+    roundCorrect: 0,
+    savedRemainingSec: 0,
     awaitingNext: false,
     consecutiveWrong: 0,
     cooldownId: null,
@@ -275,6 +283,19 @@
     document.getElementById("xpFill").style.width = `${xpInLvl}%`;
     document.getElementById("streakPill").textContent = `🔥 ${state.stats.streakDays} ngày`;
 
+    const redeemBtn = document.getElementById("redeemXpBtn");
+    if (redeemBtn) {
+      const cost = Number(state.settings.xpRedeemCost) || 100;
+      const mins = Number(state.settings.xpRedeemMinutes) || 0;
+      if (mins <= 0) {
+        redeemBtn.classList.add("hidden");
+      } else {
+        redeemBtn.classList.remove("hidden");
+        redeemBtn.textContent = `🎁 Đổi ${cost} XP (+${mins}p)`;
+        redeemBtn.disabled = state.stats.xp < cost;
+      }
+    }
+
     const usedMin = Math.floor(state.dailyUsage.seconds / 60);
     const lim = state.settings.dailyLimitMinutes;
     document.getElementById("dailyLabel").textContent = lim > 0 ? `⏱ Hôm nay: ${usedMin} / ${lim} phút` : `⏱ Hôm nay: ${usedMin} phút`;
@@ -374,6 +395,42 @@
     openLockScreen("Khóa thủ công");
   });
 
+  document.getElementById("earnMinutesBtn").addEventListener("click", () => {
+    const savedSec = timer.running ? timer.remainingSec : 0;
+    stopTimer();
+    openLockScreen("Làm bài tập kiếm thêm phút", false, savedSec);
+  });
+
+  document.getElementById("redeemXpBtn").addEventListener("click", () => {
+    const cost = Number(state.settings.xpRedeemCost) || 100;
+    const mins = Number(state.settings.xpRedeemMinutes) || 0;
+    if (mins <= 0) {
+      showToast("Phụ huynh đang tắt tính năng đổi XP.");
+      return;
+    }
+    if (state.stats.xp < cost) {
+      showToast(`Cần ${cost} XP để đổi +${mins} phút (hiện có ${state.stats.xp} XP).`);
+      return;
+    }
+    state.stats.xp -= cost;
+    const extraSec = mins * 60;
+    if (!timer.running) {
+      timer.durationSec = extraSec;
+      timer.remainingSec = extraSec;
+      timer.running = true;
+      timer.paused = false;
+      startTicking();
+    } else {
+      timer.remainingSec += extraSec;
+      timer.durationSec = Math.max(timer.durationSec, timer.remainingSec);
+    }
+    addLog("Đổi XP lấy thời gian", `Đổi ${cost} XP lấy +${mins} phút`);
+    saveState();
+    renderHome();
+    document.getElementById("timerStatus").textContent = `Đã đổi ${cost} XP lấy +${mins} phút!`;
+    showToast(`🎁 Đã đổi ${cost} XP lấy +${mins} phút dùng máy!`);
+  });
+
   // ---------------- Fullscreen Lock Screen ----------------
   function refillQuizPool() {
     let pool = state.questions.filter(
@@ -390,8 +447,11 @@
 
   function updateLockProgress() {
     const req = state.settings.requiredCorrect;
-    document.getElementById("lockProgressText").textContent = `Tiến độ: ${quiz.correct} / ${req} câu đúng`;
-    document.getElementById("lockProgressBar").style.width = `${Math.min(100, (quiz.correct / req) * 100)}%`;
+    const reward = Number(state.settings.rewardMinutes) || 0;
+    const earnedMin = quiz.roundsCompleted * reward;
+    const extra = quiz.roundsCompleted > 0 ? ` • Đã tích lũy: +${earnedMin} phút (${quiz.roundsCompleted} vòng)` : "";
+    document.getElementById("lockProgressText").textContent = `Tiến độ vòng này: ${quiz.roundCorrect} / ${req} câu đúng${extra}`;
+    document.getElementById("lockProgressBar").style.width = `${Math.min(100, (quiz.roundCorrect / req) * 100)}%`;
   }
 
   function loadNextQuestion() {
@@ -405,6 +465,8 @@
     document.getElementById("quizTypeBadge").textContent = q.q_type === "multiple_choice" ? "Trắc nghiệm" : "Điền đáp án";
     document.getElementById("quizQuestion").textContent = q.question;
     document.getElementById("quizFeedback").className = "feedback-box hidden";
+    const contBtn = document.getElementById("quizContinueBtn");
+    if (contBtn) contBtn.classList.add("hidden");
 
     const btn = document.getElementById("quizActionBtn");
     btn.disabled = false;
@@ -446,10 +508,13 @@
     } catch {}
   }
 
-  function openLockScreen(reason, restored = false) {
+  function openLockScreen(reason, restored = false, savedRemainingSec = 0) {
     quiz.open = true;
     quiz.correct = restored && state.activeLock ? Number(state.activeLock.correct || 0) : 0;
     quiz.attempts = restored && state.activeLock ? Number(state.activeLock.attempts || 0) : 0;
+    quiz.roundsCompleted = restored && state.activeLock ? Number(state.activeLock.roundsCompleted || 0) : 0;
+    quiz.roundCorrect = restored && state.activeLock ? Number(state.activeLock.roundCorrect || 0) : 0;
+    quiz.savedRemainingSec = restored && state.activeLock ? Number(state.activeLock.savedRemainingSec || 0) : Number(savedRemainingSec || 0);
     quiz.consecutiveWrong = 0;
     clearInterval(quiz.cooldownId);
     refillQuizPool();
@@ -459,6 +524,9 @@
       reason: String(reason || "Khóa màn hình"),
       correct: quiz.correct,
       attempts: quiz.attempts,
+      roundsCompleted: quiz.roundsCompleted,
+      roundCorrect: quiz.roundCorrect,
+      savedRemainingSec: quiz.savedRemainingSec,
     };
 
     if (!restored) {
@@ -468,7 +536,7 @@
     saveState();
     notifyNativeLock(true, state.activeLock.reason);
 
-    document.getElementById("lockReasonText").textContent = `Lý do: ${state.activeLock.reason} • Trả lời đúng ${state.settings.requiredCorrect} câu để mở khóa.`;
+    document.getElementById("lockReasonText").textContent = `Lý do: ${state.activeLock.reason} • Trả lời đúng ${state.settings.requiredCorrect} câu / vòng để mở khóa.`;
     updateLockProgress();
     loadNextQuestion();
     document.getElementById("lockOverlay").classList.add("open");
@@ -478,7 +546,16 @@
   function finishUnlock(mode) {
     clearInterval(quiz.cooldownId);
     quiz.open = false;
-    state.activeLock = { locked: false, reason: "", correct: 0, attempts: 0 };
+    const savedSec = Number(quiz.savedRemainingSec || 0);
+    state.activeLock = {
+      locked: false,
+      reason: "",
+      correct: 0,
+      attempts: 0,
+      roundsCompleted: 0,
+      roundCorrect: 0,
+      savedRemainingSec: 0,
+    };
     notifyNativeLock(false, "");
     document.getElementById("lockOverlay").classList.remove("open");
 
@@ -496,20 +573,35 @@
       }
     }
 
+    const rewardPerRound = Number(state.settings.rewardMinutes) || 0;
+    const totalRounds = completed ? Math.max(1, quiz.roundsCompleted) : 0;
+    const earnedMin = completed ? totalRounds * rewardPerRound : 0;
+    const totalSec = savedSec + earnedMin * 60;
+
     addLog(
       completed ? "Mở khóa bằng bài tập" : "Mở khóa khẩn cấp (PIN)",
-      completed ? `Hoàn thành bài kiểm tra (+${earnedXp} XP)` : "Phụ huynh mở khóa khẩn cấp",
+      completed
+        ? `Hoàn thành ${totalRounds} vòng (+${earnedXp} XP${earnedMin > 0 ? `, +${earnedMin}p` : ""})`
+        : "Phụ huynh mở khóa khẩn cấp",
       quiz.attempts > 0 ? `${quiz.correct}/${quiz.attempts}` : ""
     );
 
-    if (completed && state.settings.rewardMinutes > 0) {
-      timer.durationSec = state.settings.rewardMinutes * 60;
-      timer.remainingSec = timer.durationSec;
+    if (completed && totalSec > 0) {
+      timer.remainingSec = totalSec;
+      timer.durationSec = Math.max(totalSec, state.settings.timerMinutes * 60);
       timer.running = true;
       timer.paused = false;
       startTicking();
-      document.getElementById("timerStatus").textContent = `Tuyệt vời! +${earnedXp} XP • Thưởng ${state.settings.rewardMinutes} phút`;
-      showToast(`🎉 +${earnedXp} XP! Thưởng ${state.settings.rewardMinutes} phút dùng máy`);
+      document.getElementById("timerStatus").textContent = `Tuyệt vời! +${earnedXp} XP • Cộng thêm ${earnedMin} phút (${totalRounds} vòng)`;
+      showToast(`🎉 +${earnedXp} XP! Đã cộng ${earnedMin} phút (${totalRounds} vòng)`);
+    } else if (!completed && savedSec > 0) {
+      timer.remainingSec = savedSec;
+      timer.durationSec = Math.max(savedSec, state.settings.timerMinutes * 60);
+      timer.running = true;
+      timer.paused = false;
+      startTicking();
+      document.getElementById("timerStatus").textContent = "Đã mở khóa bởi phụ huynh";
+      showToast("Đã mở khóa khẩn cấp");
     } else {
       document.getElementById("timerStatus").textContent = completed ? `Đã mở khóa (+${earnedXp} XP)` : "Đã mở khóa bởi phụ huynh";
       showToast(completed ? `Đã mở khóa! +${earnedXp} XP` : "Đã mở khóa khẩn cấp");
@@ -518,9 +610,19 @@
     renderHome();
   }
 
+  document.getElementById("quizContinueBtn").addEventListener("click", () => {
+    quiz.roundCorrect = 0;
+    if (state.activeLock && state.activeLock.locked) {
+      state.activeLock.roundCorrect = 0;
+      saveState();
+    }
+    updateLockProgress();
+    loadNextQuestion();
+  });
+
   document.getElementById("quizActionBtn").addEventListener("click", () => {
     if (quiz.awaitingNext) {
-      if (quiz.correct >= state.settings.requiredCorrect) finishUnlock("quiz");
+      if (quiz.roundCorrect >= state.settings.requiredCorrect) finishUnlock("quiz");
       else loadNextQuestion();
       return;
     }
@@ -536,21 +638,36 @@
     const ok = checkQuestionAnswer(q, answer);
     const fb = document.getElementById("quizFeedback");
     const btn = document.getElementById("quizActionBtn");
+    const contBtn = document.getElementById("quizContinueBtn");
     const expl = q.explanation ? `\nGiải thích: ${q.explanation}` : "";
     document.getElementById("quizBlankInput").disabled = true;
 
     if (ok) {
       quiz.consecutiveWrong = 0;
       quiz.correct += 1;
+      quiz.roundCorrect += 1;
+      const completedRound = quiz.roundCorrect >= state.settings.requiredCorrect;
+      if (completedRound) {
+        quiz.roundsCompleted += 1;
+      }
       if (state.activeLock && state.activeLock.locked) {
         state.activeLock.correct = quiz.correct;
         state.activeLock.attempts = quiz.attempts;
+        state.activeLock.roundsCompleted = quiz.roundsCompleted;
+        state.activeLock.roundCorrect = quiz.roundCorrect;
         saveState();
       }
       updateLockProgress();
       fb.className = "feedback-box ok";
       fb.textContent = `Chính xác! +10 XP — Làm tốt lắm!${expl}`;
-      btn.textContent = quiz.correct >= state.settings.requiredCorrect ? "Hoàn tất & Mở khóa" : "Câu tiếp theo →";
+      if (completedRound) {
+        const reward = Number(state.settings.rewardMinutes) || 0;
+        contBtn.textContent = reward > 0 ? `➕ Làm tiếp (+${reward} phút nữa)` : "➕ Làm tiếp thêm 1 vòng";
+        contBtn.classList.remove("hidden");
+        btn.textContent = "Hoàn tất & Mở khóa";
+      } else {
+        btn.textContent = "Câu tiếp theo →";
+      }
     } else {
       if (state.activeLock && state.activeLock.locked) {
         state.activeLock.attempts = quiz.attempts;
@@ -1005,6 +1122,8 @@
     document.getElementById("cfgTimer").value = String(state.settings.timerMinutes);
     document.getElementById("cfgRequired").value = String(state.settings.requiredCorrect);
     document.getElementById("cfgReward").value = String(state.settings.rewardMinutes);
+    document.getElementById("cfgXpCost").value = String(state.settings.xpRedeemCost ?? 100);
+    document.getElementById("cfgXpMinutes").value = String(state.settings.xpRedeemMinutes ?? 5);
     document.getElementById("cfgDailyLimit").value = String(state.settings.dailyLimitMinutes);
     document.getElementById("cfgAntiSpam").checked = Boolean(state.settings.antiSpam);
 
@@ -1132,8 +1251,10 @@
       return;
     }
     state.settings.timerMinutes = Number(document.getElementById("cfgTimer").value);
-    state.settings.requiredCorrect = Math.max(1, Math.min(15, Number(document.getElementById("cfgRequired").value) || 3));
+    state.settings.requiredCorrect = Math.max(1, Math.min(50, Number(document.getElementById("cfgRequired").value) || 3));
     state.settings.rewardMinutes = Number(document.getElementById("cfgReward").value);
+    state.settings.xpRedeemCost = Math.max(10, Math.min(1000, Number(document.getElementById("cfgXpCost").value) || 100));
+    state.settings.xpRedeemMinutes = Math.max(0, Math.min(120, Number(document.getElementById("cfgXpMinutes").value) || 0));
     state.settings.dailyLimitMinutes = Number(document.getElementById("cfgDailyLimit").value);
     state.settings.antiSpam = document.getElementById("cfgAntiSpam").checked;
     state.settings.grades = grades;

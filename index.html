@@ -42,7 +42,8 @@
         <div class="hero-actions">
           <button class="btn btn-success" id="startBtn">▶ Bắt đầu</button>
           <button class="btn btn-danger" id="lockNowBtn">🔒 Khóa ngay</button>
-          <button class="btn btn-ghost" id="resetBtn" style="grid-column: span 2;">↺ Đặt lại đồng hồ</button>
+          <button class="btn btn-primary" id="earnMinutesBtn">📚 Kiếm thêm phút</button>
+          <button class="btn btn-ghost" id="resetBtn">↺ Đặt lại đồng hồ</button>
         </div>
       </div>
 
@@ -51,9 +52,10 @@
           <span id="xpLabel">⭐ Cấp 1 • 0 / 100 XP</span>
           <span id="totalXpLabel" class="muted">0 XP</span>
         </div>
-        <div class="meter-track" style="margin-bottom: 12px;">
+        <div class="meter-track" style="margin-bottom: 10px;">
           <div class="meter-fill xp" id="xpFill" style="width: 0%;"></div>
         </div>
+        <button class="btn btn-sm btn-primary" id="redeemXpBtn" style="margin-bottom: 10px;">🎁 Đổi 100 XP (+5p)</button>
         <div class="meter-row">
           <span id="dailyLabel">⏱ Hôm nay: 0 phút</span>
           <span id="dailyLimitBadge" class="muted">Không giới hạn</span>
@@ -179,18 +181,28 @@
             </select>
           </div>
           <div class="field">
-            <label>Số câu trả lời đúng để mở khóa</label>
-            <input type="number" id="cfgRequired" min="1" max="15" value="3" />
+            <label>Số câu trả lời đúng để mở khóa (1 vòng)</label>
+            <input type="number" id="cfgRequired" min="1" max="50" value="3" />
           </div>
           <div class="field">
-            <label>Thưởng thời gian sau khi mở khóa</label>
+            <label>Thưởng thời gian mỗi vòng hoàn thành</label>
             <select id="cfgReward">
               <option value="0">Không tự đếm lại</option>
+              <option value="5">Thưởng 5 phút</option>
+              <option value="10">Thưởng 10 phút</option>
               <option value="15">Thưởng 15 phút</option>
               <option value="30">Thưởng 30 phút</option>
               <option value="45">Thưởng 45 phút</option>
               <option value="60">Thưởng 60 phút</option>
             </select>
+          </div>
+          <div class="field">
+            <label>Số XP cần để đổi 1 lần</label>
+            <input type="number" id="cfgXpCost" min="10" max="1000" step="10" value="100" />
+          </div>
+          <div class="field">
+            <label>Số phút cộng thêm khi đổi XP (0 = tắt)</label>
+            <input type="number" id="cfgXpMinutes" min="0" max="120" value="5" />
           </div>
           <div class="field">
             <label>Hạn mức sử dụng mỗi ngày</label>
@@ -324,6 +336,7 @@
           <input type="text" id="quizBlankInput" placeholder="Nhập đáp án của em..." autocomplete="off" />
         </div>
         <div class="feedback-box hidden" id="quizFeedback"></div>
+        <button class="btn btn-success btn-full hidden" id="quizContinueBtn" style="margin-bottom: 8px;"></button>
         <button class="btn btn-primary btn-full" id="quizActionBtn">Kiểm tra đáp án</button>
       </div>
 
